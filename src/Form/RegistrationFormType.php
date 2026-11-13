@@ -30,6 +30,12 @@ class RegistrationFormType extends AbstractType
     // una posición exacta, para no bloquear el registro de clientes ya existentes.
     private const CUIT_PATTERN = '/^[0-9\-]+$/';
 
+    // Teléfono: dígitos, espacios, +, guión y paréntesis. Ej. "+54 11 1234-5678", "(011) 1234-5678".
+    private const TELEFONO_PATTERN = '/^[\d\s+\-()]*$/';
+
+    // Código postal: formato clásico (4 dígitos) o el nuevo CPA (letra + 4 dígitos + 3 letras, ej. "C1425ABC").
+    private const CODIGO_POSTAL_PATTERN = '/^[A-Za-z0-9\s\-]*$/';
+
     public function __construct(RoleRepository $roleRepository)
     {
         $this->roleRepository = $roleRepository;
@@ -130,6 +136,10 @@ class RegistrationFormType extends AbstractType
                 'label' => 'Código Postal <span style="color:red">*</span>',
                 'label_html' => true,
                 'required' => false,
+                'constraints' => [
+                    new Length(['max' => 10]),
+                    new Regex(['pattern' => self::CODIGO_POSTAL_PATTERN, 'message' => 'El código postal contiene caracteres no permitidos.']),
+                ],
             ])
             ->add('localidad', TextType::class, [
                 'mapped' => false,
@@ -146,6 +156,10 @@ class RegistrationFormType extends AbstractType
                 'label' => 'Provincia <span style="color:red">*</span>',
                 'label_html' => true,
                 'required' => false,
+                'constraints' => [
+                    new Length(['max' => 50]),
+                    new Regex(['pattern' => self::DIRECCION_PATTERN, 'message' => 'La provincia contiene caracteres no permitidos.']),
+                ],
             ])
             ->add('tipoCliente', ChoiceType::class, [
                 'mapped' => false,
@@ -208,7 +222,11 @@ class RegistrationFormType extends AbstractType
             ->add('phoneNumber', TextType::class, [
                 'mapped' => false,
                 'label' => 'Teléfono <span style="color:red">*</span>',
-                'label_html' => true
+                'label_html' => true,
+                'constraints' => [
+                    new Length(['max' => 25]),
+                    new Regex(['pattern' => self::TELEFONO_PATTERN, 'message' => 'El teléfono contiene caracteres no permitidos.']),
+                ],
             ])
             ->add('jobTitle', TextType::class, [
                 'mapped' => false,
