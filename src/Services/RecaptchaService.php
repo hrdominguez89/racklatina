@@ -20,13 +20,15 @@ class RecaptchaService
     /**
      * Valida el token "g-recaptcha-response" que manda el widget contra la API de Google.
      *
-     * En entorno local no se valida contra Google, para poder probar el registro
-     * sin resolver el captcha en cada submit (mismo criterio que CalypsoPreciosService
-     * y CalypsoLeadtimeService).
+     * Solo se valida de verdad en producción. En cualquier otro entorno (local, test, etc.)
+     * se bypassea, para poder probar el registro sin resolver el captcha en cada submit
+     * (mismo criterio que CalypsoPreciosService y CalypsoLeadtimeService, que simulan fuera
+     * de 'local' — acá el corte es "no prod" porque el site key real está atado a dominios
+     * específicos y no funciona en cualquier entorno de prueba).
      */
     public function verificar(?string $token, ?string $ip = null): bool
     {
-        if ($this->appEnv === 'local') {
+        if ($this->appEnv !== 'prod') {
             return true;
         }
 
