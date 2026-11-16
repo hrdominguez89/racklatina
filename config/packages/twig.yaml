@@ -3,6 +3,7 @@ twig:
     form_themes: ['bootstrap_5_layout.html.twig']
     globals:
         recaptcha_site_key: '%env(RECAPTCHA_SITE_KEY)%'
+        app_env: '%kernel.environment%'
 
 when@test:
     twig:
