@@ -1,0 +1,7 @@
+<h2>Hola{% if user.firstName %} {{ user.firstName }}{% endif %},</h2>
+<p>Alguien intentó registrarse con este correo, pero ya tenés una cuenta activa en Racklatina.</p>
+<p>Si fuiste vos y olvidaste tu contraseña, podés recuperarla acá:</p>
+<p>
+	<a href="{{ forgotPasswordUrl }}">{{ forgotPasswordUrl }}</a>
+</p>
+<p>Si no reconocés este intento, no necesitás hacer nada — tu cuenta sigue segura.</p>
