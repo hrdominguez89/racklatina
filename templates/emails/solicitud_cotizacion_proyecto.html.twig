@@ -67,6 +67,9 @@
                     <td class="col-producto">
                         {{ item.articulo.nombreDisplay }}
                         <span style="font-size:11px;color:#888;display:block;">Cód: {{ item.articulo.codigoCalipso }}</span>
+                        {% if item.articulo.codigoRockwell %}
+                            <span style="font-size:11px;color:#888;display:block;">Cód. Rockwell: {{ item.articulo.codigoRockwell }}</span>
+                        {% endif %}
                     </td>
                     <td class="col-cantidad">{{ item.cantidad }}</td>
                     <td class="col-notas">
