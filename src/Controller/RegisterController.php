@@ -57,10 +57,23 @@ final class RegisterController extends AbstractController
                 ]);
             }
 
-            $yaExiste = $em->getRepository(User::class)->findOneBy(['email' => $user->getEmail()]) !== null;
-            if ($yaExiste) {
+            $usuarioExistente = $em->getRepository(User::class)->findOneBy(['email' => $user->getEmail()]);
+            if ($usuarioExistente !== null) {
                 // Mismo mensaje y redirect que un alta real exitosa: ni el texto ni el campo
                 // deben delatar si el email ya estaba registrado (ticket 10).
+                // Avisamos al DUEÑO real de la cuenta (no a quien completó el form) de que
+                // alguien intentó registrarse con su correo, con un link para recuperar la
+                // contraseña por si fue él mismo que no se acordaba de que ya tenía cuenta.
+                $avisoExistente = (new Email())
+                    ->from($_ENV['MAIL_FROM'])
+                    ->to($usuarioExistente->getEmail())
+                    ->subject('Intentaron registrarse con tu correo en Racklatina')
+                    ->html($this->renderView('emails/intento_registro_existente.html.twig', [
+                        'user' => $usuarioExistente,
+                        'forgotPasswordUrl' => $this->generateUrl('app_forgot_password', [], UrlGeneratorInterface::ABSOLUTE_URL),
+                    ]));
+                $mailer->send($avisoExistente);
+
                 $this->addFlash('success', 'Se le envió un email a su cuenta para confirmar el registro.');
                 return $this->redirectToRoute('app_login');
             }
