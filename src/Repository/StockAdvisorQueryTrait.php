@@ -84,25 +84,32 @@ trait StockAdvisorQueryTrait
             ->getSingleColumnResult();
     }
 
-    public function getCategorias(): array
+    public function getCategorias(?string $solucion = null): array
     {
-        return $this->createQueryBuilder('s')
+        $qb = $this->createQueryBuilder('s')
             ->select('DISTINCT s.categoriaAdvisor')
             ->where('s.categoriaAdvisor IS NOT NULL')
             ->andWhere('s.visibleAdvisor IS NOT NULL AND s.visibleAdvisor != :cero')
-            ->setParameter('cero', '0')
-            ->orderBy('s.categoriaAdvisor', 'ASC')
-            ->getQuery()
-            ->getSingleColumnResult();
+            ->setParameter('cero', '0');
+
+        if ($solucion) {
+            $qb->andWhere('s.soluciones = :solucion')->setParameter('solucion', $solucion);
+        }
+
+        return $qb->orderBy('s.categoriaAdvisor', 'ASC')->getQuery()->getSingleColumnResult();
     }
 
-    public function getSubcategorias(?string $categoria = null): array
+    public function getSubcategorias(?string $categoria = null, ?string $solucion = null): array
     {
         $qb = $this->createQueryBuilder('s')
             ->select('DISTINCT s.subcategoriaAdvisor')
             ->where('s.subcategoriaAdvisor IS NOT NULL')
             ->andWhere('s.visibleAdvisor IS NOT NULL AND s.visibleAdvisor != :cero')
             ->setParameter('cero', '0');
+
+        if ($solucion) {
+            $qb->andWhere('s.soluciones = :solucion')->setParameter('solucion', $solucion);
+        }
 
         if ($categoria) {
             $qb->andWhere('s.categoriaAdvisor = :cat')->setParameter('cat', $categoria);

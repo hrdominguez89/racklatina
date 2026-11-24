@@ -179,8 +179,9 @@ class CatalogoController extends AbstractController
                 'solucion' => $solucion,
             ],
             'opcionesFiltros' => [
-                'categorias' => $stockAdvisorRepo->getCategorias(),
-                'subcategorias' => $stockAdvisorRepo->getSubcategorias($categoria),
+                'soluciones' => $stockAdvisorRepo->getSoluciones(),
+                'categorias' => $stockAdvisorRepo->getCategorias($solucion),
+                'subcategorias' => $stockAdvisorRepo->getSubcategorias($categoria, $solucion),
                 'marcas' => $marcasDisponibles,
                 'tags' => $stockAdvisorRepo->getTagsDisponibles(),
             ],
