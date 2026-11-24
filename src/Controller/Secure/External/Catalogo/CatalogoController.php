@@ -4,9 +4,9 @@ namespace App\Controller\Secure\External\Catalogo;
 
 use App\Repository\ClientesRepository;
 use App\Repository\ProyectoRepository;
-use App\Repository\StockAdvisorRepository;
 use App\Services\CalypsoLeadtimeService;
 use App\Services\CalypsoPreciosService;
+use App\Services\CatalogoStockResolver;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -18,7 +18,7 @@ use Symfony\Component\Routing\Attribute\Route;
 class CatalogoController extends AbstractController
 {
     public function __construct(
-        private StockAdvisorRepository $stockAdvisorRepo,
+        private CatalogoStockResolver $stockResolver,
         private ClientesRepository $clientesRepo,
         private ProyectoRepository $proyectoRepo,
         private EntityManagerInterface $em,
@@ -76,12 +76,14 @@ class CatalogoController extends AbstractController
     #[Route('', name: 'app_catalogo_index')]
     public function index(): Response
     {
-        $soluciones = $this->stockAdvisorRepo->getSoluciones();
-        $recomendados = $this->stockAdvisorRepo->getRecomendados(8);
+        $stockAdvisorRepo = $this->stockResolver->paraUsuario($this->getUser());
+
+        $soluciones = $stockAdvisorRepo->getSoluciones();
+        $recomendados = $stockAdvisorRepo->getRecomendados(8);
 
         $codigos = array_map(fn($a) => $a->getCodigoCalipso(), $recomendados);
-        $stockMap = $this->stockAdvisorRepo->getStockMap($codigos);
-        $tagsMap = $this->stockAdvisorRepo->getTagsMap($codigos);
+        $stockMap = $stockAdvisorRepo->getStockMap($codigos);
+        $tagsMap = $stockAdvisorRepo->getTagsMap($codigos);
 
         return $this->render('secure/external/catalogo/index.html.twig', [
             'soluciones' => $soluciones,
@@ -135,26 +137,28 @@ class CatalogoController extends AbstractController
             : 24;
         $vista = $request->query->get('vista', 'grid');
 
-        $marcasDisponibles = $this->stockAdvisorRepo->getMarcas($categoria, $subcategoria);
+        $user = $this->getUser();
+        $stockAdvisorRepo = $this->stockResolver->paraUsuario($user);
+
+        $marcasDisponibles = $stockAdvisorRepo->getMarcas($categoria, $subcategoria);
         if ($marca && !in_array($marca, $marcasDisponibles, true)) {
             // La marca seleccionada no tiene productos en la categoría/subcategoría actual: se ignora.
             $marca = null;
         }
 
-        $resultado = $this->stockAdvisorRepo->buscarConFiltros(
+        $resultado = $stockAdvisorRepo->buscarConFiltros(
             $q, $categoria, $subcategoria, $marca, $pagina, $porPagina, $ordenar, $tags, $solucion
         );
 
         $totalPaginas = (int)ceil($resultado['total'] / $porPagina);
 
-        $user = $this->getUser();
         $proyectos = $user
             ? $this->proyectoRepo->findByUser($user, $user->getActiveClienteCodigo())
             : [];
 
         $codigos = array_map(fn($a) => $a->getCodigoCalipso(), $resultado['items']);
-        $stockMap = $this->stockAdvisorRepo->getStockMap($codigos);
-        $tagsMap = $this->stockAdvisorRepo->getTagsMap($codigos);
+        $stockMap = $stockAdvisorRepo->getStockMap($codigos);
+        $tagsMap = $stockAdvisorRepo->getTagsMap($codigos);
 
         return $this->render('secure/external/catalogo/lista.html.twig', [
             'articulos' => $resultado['items'],
@@ -175,10 +179,10 @@ class CatalogoController extends AbstractController
                 'solucion' => $solucion,
             ],
             'opcionesFiltros' => [
-                'categorias' => $this->stockAdvisorRepo->getCategorias(),
-                'subcategorias' => $this->stockAdvisorRepo->getSubcategorias($categoria),
+                'categorias' => $stockAdvisorRepo->getCategorias(),
+                'subcategorias' => $stockAdvisorRepo->getSubcategorias($categoria),
                 'marcas' => $marcasDisponibles,
-                'tags' => $this->stockAdvisorRepo->getTagsDisponibles(),
+                'tags' => $stockAdvisorRepo->getTagsDisponibles(),
             ],
             'proyectos' => $proyectos,
         ]);
@@ -187,13 +191,15 @@ class CatalogoController extends AbstractController
     #[Route('/productos/{codigo}/similares', name: 'app_catalogo_similares', methods: ['GET'])]
     public function similares(string $codigo): JsonResponse
     {
-        $articulo = $this->stockAdvisorRepo->find($codigo);
+        $stockAdvisorRepo = $this->stockResolver->paraUsuario($this->getUser());
+
+        $articulo = $stockAdvisorRepo->find($codigo);
         if (!$articulo || !$articulo->getCategoriaAdvisor()) {
             return $this->json([]);
         }
 
         $items = array_values(array_filter(
-            $this->stockAdvisorRepo->buscarConFiltros(null, $articulo->getCategoriaAdvisor(), null, null, 1, 6)['items'],
+            $stockAdvisorRepo->buscarConFiltros(null, $articulo->getCategoriaAdvisor(), null, null, 1, 6)['items'],
             fn($a) => $a->getCodigoCalipso() !== $codigo
         ));
 
@@ -218,7 +224,7 @@ class CatalogoController extends AbstractController
             return $this->json(['error' => 'No autorizado'], 403);
         }
 
-        $articulo = $this->stockAdvisorRepo->find($codigo);
+        $articulo = $this->stockResolver->paraUsuario($this->getUser())->find($codigo);
         if (!$articulo) {
             return $this->json(['error' => 'Producto no encontrado'], 404);
         }
@@ -250,18 +256,20 @@ class CatalogoController extends AbstractController
     #[Route('/productos/{codigo}', name: 'app_catalogo_detalle')]
     public function detalle(string $codigo): Response
     {
-        $articulo = $this->stockAdvisorRepo->find($codigo);
+        $user = $this->getUser();
+        $stockAdvisorRepo = $this->stockResolver->paraUsuario($user);
+
+        $articulo = $stockAdvisorRepo->find($codigo);
         if (!$articulo) {
             throw $this->createNotFoundException('Producto no encontrado');
         }
 
-        $user = $this->getUser();
         $proyectos = $user
             ? $this->proyectoRepo->findByUser($user, $user->getActiveClienteCodigo())
             : [];
 
         $relacionados = array_values(array_filter(
-            $this->stockAdvisorRepo->buscarConFiltros(null, $articulo->getCategoriaAdvisor(), null, null, 1, 5)['items'],
+            $stockAdvisorRepo->buscarConFiltros(null, $articulo->getCategoriaAdvisor(), null, null, 1, 5)['items'],
             fn($a) => $a->getCodigoCalipso() !== $articulo->getCodigoCalipso()
         ));
 
@@ -284,11 +292,11 @@ class CatalogoController extends AbstractController
             }
         }
 
-        $stock = $this->stockAdvisorRepo->getStock($articulo->getCodigoCalipso());
+        $stock = $stockAdvisorRepo->getStock($articulo->getCodigoCalipso());
 
         $relacionados = array_slice($relacionados, 0, 4);
         $codigosRelacionados = array_map(fn($a) => $a->getCodigoCalipso(), $relacionados);
-        $tagsMap = $this->stockAdvisorRepo->getTagsMap($codigosRelacionados);
+        $tagsMap = $stockAdvisorRepo->getTagsMap($codigosRelacionados);
 
         return $this->render('secure/external/catalogo/detalle.html.twig', [
             'articulo' => $articulo,
