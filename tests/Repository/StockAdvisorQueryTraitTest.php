@@ -1,0 +1,124 @@
+<?php
+
+namespace App\Tests\Repository;
+
+use App\Entity\StockAdvisor;
+use App\Repository\StockAdvisorRepository;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManager;
+use Doctrine\ORM\ORMSetup;
+use Doctrine\ORM\Tools\SchemaTool;
+use Doctrine\Persistence\ManagerRegistry;
+use Doctrine\Persistence\ObjectManager;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * ManagerRegistry mínimo: ServiceEntityRepository solo necesita
+ * getManagerForClass() para resolver el EntityManager de prueba.
+ */
+final class FakeManagerRegistry implements ManagerRegistry
+{
+    public function __construct(private EntityManager $em) {}
+
+    public function getDefaultManagerName(): string { return 'default'; }
+    public function getManager(?string $name = null): ObjectManager { return $this->em; }
+    public function getManagers(): array { return ['default' => $this->em]; }
+    public function resetManager(?string $name = null): ObjectManager { return $this->em; }
+    public function getManagerNames(): array { return ['default']; }
+    public function getRepository(string $persistentObject, ?string $persistentManagerName = null): \Doctrine\Persistence\ObjectRepository
+    {
+        return $this->em->getRepository($persistentObject);
+    }
+    public function getManagerForClass(string $class): ?ObjectManager { return $this->em; }
+    public function getDefaultConnectionName(): string { return 'default'; }
+    public function getConnection(?string $name = null): object { return $this->em->getConnection(); }
+    public function getConnections(): array { return ['default' => $this->em->getConnection()]; }
+    public function getConnectionNames(): array { return ['default']; }
+}
+
+/**
+ * Fija el comportamiento real de la búsqueda de catálogo contra una tabla
+ * sqlite con el mismo esquema que Advisor_Stock (ver docs/contratos-busqueda-catalogo.md).
+ *
+ * Ticket soporte: buscar "powerflex 525" traía productos donde cada palabra
+ * matcheaba en una columna distinta (ej. "powerflex" en Descripcion y "525"
+ * como subcadena de un Codigo_Rockwell sin relación real), en vez de exigir
+ * que ambas palabras aparezcan juntas en la misma columna.
+ */
+class StockAdvisorQueryTraitTest extends TestCase
+{
+    private EntityManager $em;
+    private StockAdvisorRepository $repo;
+
+    protected function setUp(): void
+    {
+        $config = ORMSetup::createAttributeMetadataConfiguration(
+            paths: [dirname(__DIR__, 2) . '/src/Entity'],
+            isDevMode: true,
+        );
+        $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $config);
+        $this->em = new EntityManager($connection, $config);
+
+        $metadata = $this->em->getClassMetadata(StockAdvisor::class);
+        (new SchemaTool($this->em))->createSchema([$metadata]);
+
+        $this->repo = new StockAdvisorRepository(new FakeManagerRegistry($this->em));
+    }
+
+    private function insertarArticulo(
+        string $codigo,
+        ?string $descripcion,
+        ?string $descripcionAdvisor,
+        ?string $codigoRockwell,
+    ): void {
+        $this->em->getConnection()->insert('Advisor_Stock', [
+            'Codigo_Calipso' => $codigo,
+            'Descripcion' => $descripcion,
+            'Descripcion_Advisor' => $descripcionAdvisor,
+            'Codigo_Rockwell' => $codigoRockwell,
+            'Stock' => '10',
+            'Visible_Advisor' => '1',
+        ]);
+    }
+
+    public function testBusquedaDeDosPalabrasExigeAmbasEnLaMismaColumna(): void
+    {
+        // Falso positivo del bug reportado: "powerflex" matchea en Descripcion,
+        // "525" matchea como subcadena de un Codigo_Rockwell sin relación real
+        // (el producto es un PowerFlex 755, no un 525).
+        $this->insertarArticulo('01-000001', 'PowerFlex 755 AC Drive', null, '20AD5P0A0AYNAEE0525');
+
+        // Coincidencia real: ambas palabras aparecen juntas en la misma columna.
+        $this->insertarArticulo('01-000002', 'PowerFlex 525 AC Drive', null, '25B-D2P3N104');
+
+        // Control: no matchea ninguna palabra, no debe aparecer nunca.
+        $this->insertarArticulo('01-000003', 'Switch industrial Stratix', null, '1783-BMS10CGL');
+
+        $resultado = $this->repo->buscarConFiltros('powerflex 525', null, null, null);
+
+        $codigos = array_map(fn($a) => $a->getCodigoCalipso(), $resultado['items']);
+
+        $this->assertSame(['01-000002'], $codigos);
+    }
+
+    public function testBusquedaDeDosPalabrasEnColumnasDistintasDeDescripcionYDescripcionAdvisor(): void
+    {
+        // "powerflex" en Descripcion, "525" en Descripcion_Advisor: columnas
+        // distintas aunque ambas sean texto descriptivo. No debe matchear:
+        // el contrato exige ambas palabras en la MISMA columna.
+        $this->insertarArticulo('01-000004', 'PowerFlex 755 AC Drive', 'Variador 525 compatible', null);
+
+        $resultado = $this->repo->buscarConFiltros('powerflex 525', null, null, null);
+
+        $this->assertSame([], array_map(fn($a) => $a->getCodigoCalipso(), $resultado['items']));
+    }
+
+    public function testBusquedaDeUnaSolaPalabraSigueFuncionandoEnCualquierColumna(): void
+    {
+        $this->insertarArticulo('01-000005', 'PowerFlex 755 AC Drive', null, null);
+
+        $resultado = $this->repo->buscarConFiltros('powerflex', null, null, null);
+
+        $this->assertSame(['01-000005'], array_map(fn($a) => $a->getCodigoCalipso(), $resultado['items']));
+    }
+}

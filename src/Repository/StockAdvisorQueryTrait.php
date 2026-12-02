@@ -28,10 +28,20 @@ trait StockAdvisorQueryTrait
             ->setParameter('cero', '0');
 
         if ($q) {
-            foreach (array_filter(array_map('trim', preg_split('/\s+/', $q))) as $i => $palabra) {
-                $param = 'q' . $i;
-                $qb->andWhere("s.descripcion LIKE :$param OR s.descripcionAdvisor LIKE :$param OR s.codigoCalipso LIKE :$param OR s.codigoRockwell LIKE :$param")
-                   ->setParameter($param, '%' . $palabra . '%');
+            $palabras = array_filter(array_map('trim', preg_split('/\s+/', $q)));
+            if (!empty($palabras)) {
+                $columnas = ['descripcion', 'descripcionAdvisor', 'codigoCalipso', 'codigoRockwell'];
+                $orPorColumna = [];
+                foreach ($columnas as $col) {
+                    $condicionesColumna = [];
+                    foreach (array_values($palabras) as $i => $palabra) {
+                        $param = $col . '_q' . $i;
+                        $condicionesColumna[] = "s.$col LIKE :$param";
+                        $qb->setParameter($param, '%' . $palabra . '%');
+                    }
+                    $orPorColumna[] = '(' . implode(' AND ', $condicionesColumna) . ')';
+                }
+                $qb->andWhere(implode(' OR ', $orPorColumna));
             }
         }
         if ($solucion) {
