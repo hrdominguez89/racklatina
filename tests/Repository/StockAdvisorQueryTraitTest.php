@@ -2,6 +2,7 @@
 
 namespace App\Tests\Repository;
 
+use App\Doctrine\RegexpLikeFunction;
 use App\Entity\StockAdvisor;
 use App\Repository\StockAdvisorRepository;
 use Doctrine\DBAL\DriverManager;
@@ -56,8 +57,19 @@ class StockAdvisorQueryTraitTest extends TestCase
             paths: [dirname(__DIR__, 2) . '/src/Entity'],
             isDevMode: true,
         );
+        $config->addCustomStringFunction('REGEXP_LIKE', RegexpLikeFunction::class);
+
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $config);
         $this->em = new EntityManager($connection, $config);
+
+        // sqlite no trae REGEXP_LIKE: se registra un UDF equivalente al de MySQL
+        // (mismo contrato: \b = límite de palabra, case-insensitive) para poder
+        // ejercitar la query real de punta a punta en el test.
+        $connection->getNativeConnection()->sqliteCreateFunction(
+            'REGEXP_LIKE',
+            static fn (?string $subject, string $pattern): int => (int) (bool) @preg_match('/' . $pattern . '/ui', $subject ?? ''),
+            2,
+        );
 
         $metadata = $this->em->getClassMetadata(StockAdvisor::class);
         (new SchemaTool($this->em))->createSchema([$metadata]);
@@ -111,6 +123,27 @@ class StockAdvisorQueryTraitTest extends TestCase
         $resultado = $this->repo->buscarConFiltros('powerflex 525', null, null, null);
 
         $this->assertSame([], array_map(fn($a) => $a->getCodigoCalipso(), $resultado['items']));
+    }
+
+    public function testTokensCortosExigenPalabraCompletaNoSubcadena(): void
+    {
+        // Hallazgo post-fix (ver docs/contratos-busqueda-catalogo.md): buscar
+        // "CONTACTOR 9 A" en Test devolvía 251 resultados porque "A" y "9"
+        // matcheaban como subcadena de cualquier texto/código.
+
+        // Coincidencia real: "Contactor", "9" y "A" aparecen como palabras
+        // sueltas (ej. nomenclatura Rockwell "Size 9, Frame A").
+        $this->insertarArticulo('01-000006', 'Contactor industrial Size 9 Frame A', null, null);
+
+        // Falso positivo del bug: "9" y "A" son subcadenas de "9A" (rating de
+        // amperaje), no las palabras sueltas "9" y "A" que se buscaron.
+        $this->insertarArticulo('01-000007', 'Contactor 9A 100 Amperios', null, null);
+
+        $resultado = $this->repo->buscarConFiltros('CONTACTOR 9 A', null, null, null);
+
+        $codigos = array_map(fn($a) => $a->getCodigoCalipso(), $resultado['items']);
+
+        $this->assertSame(['01-000006'], $codigos);
     }
 
     public function testBusquedaDeUnaSolaPalabraSigueFuncionandoEnCualquierColumna(): void

@@ -103,3 +103,45 @@ $qb->andWhere(implode(' OR ', $orPorColumna));
 ```
 
 Esto preserva: match multi-palabra (todas las palabras deben aparecer), pero ahora todas dentro de la **misma** columna — eliminando el falso positivo cross-columna.
+
+---
+
+## Hallazgo post-fix (2026-12-04) — tokens de 1-2 caracteres no discriminan
+
+**Estado del fix de arriba**: implementado y en `origin/develop` (commit `8a885a1`). Confirmado con `git fetch` — no es un problema de deploy pendiente.
+
+**Reporte nuevo en Test** (María Dolores Ferreiro, vía comentario, captura adjunta): buscar `CONTACTOR 9 A` devuelve **251 resultados**, no un listado acotado.
+
+**Causa — distinta a la ya corregida, no cross-columna:**
+
+El fix de same-column sigue usando `LIKE '%token%'` (substring) por cada palabra. Para tokens de 1-2 caracteres esto no filtra casi nada:
+
+- `A` como substring: la palabra "Contactor" ya contiene la letra "a" (c-o-n-t-a-c-t-o-r). Cualquier descripción que matchee `CONTACTOR` matchea `A` automáticamente — el token "A" no aporta ninguna restricción adicional.
+- `9` como substring: matchea cualquier código o descripción que tenga un "9" en cualquier posición (rating, fragmento de código interno, voltaje, etc.), sin relación con lo que el usuario probablemente buscaba (ej. "tamaño/size 9" en la nomenclatura Rockwell de contactores).
+
+Con esos dos tokens efectivamente inertes, la búsqueda real queda reducida a `CONTACTOR AND 9` en la misma columna — todavía demasiado amplio porque "9" aparece en decenas de códigos de producto no relacionados.
+
+**Esto no es un bug del fix de arriba** — es una limitación estructural de buscar por substring (`LIKE '%x%'`) en vez de por coincidencia de palabra completa o un motor de búsqueda real. El fix de same-column sigue siendo necesario y correcto para el caso que motivó el ticket original; este es un hallazgo aparte.
+
+**Sensibilidad**: ✅ transferible — es una limitación técnica de diseño, sin datos sensibles.
+
+### Decisión tomada: opción 2 — word-boundary para todos los tokens
+
+Implementado en `StockAdvisorQueryTrait.php:30-46` reemplazando `LIKE '%palabra%'` por `REGEXP_LIKE(s.columna, :patron) = 1`, con `:patron = '\b' . preg_quote($palabra) . '\b'`. Mantiene AND-de-palabras dentro de la misma columna (fix anterior), pero ahora cada palabra debe aparecer como **palabra completa** (delimitada por un carácter no alfanumérico o inicio/fin de string), no como subcadena.
+
+**Piezas nuevas:**
+
+- `src/Doctrine/RegexpLikeFunction.php` — función DQL custom que traduce `REGEXP_LIKE(col, patron)` a la función nativa de MySQL 8 (`REGEXP_LIKE`, motor de regex ICU, soporta `\b`).
+- `config/packages/doctrine.yaml` — registro `orm.dql.string_functions.REGEXP_LIKE` para que el DQL de toda la app reconozca la función.
+- `preg_quote($palabra)` escapa metacaracteres de regex en lo que el usuario tipeó, para que `.`, `(`, `*`, etc. no rompan el patrón ni generen matches inesperados.
+
+**Verificado contra MySQL real** (no solo el test con sqlite+UDF): la DB de desarrollo (181.372 filas reales sincronizadas de Calypso, misma instancia MySQL 8.0.46 que test/prod según `.env`) confirma:
+
+- `powerflex 525` → 45 resultados, todos `PowerFlex 525 ...` genuinos.
+- `CONTACTOR 9 A` → 81 resultados, todos `IEC 9 A Contactor` / `9 A Miniature Contactor` — bajó de los 251 reportados y ahora son semánticamente correctos.
+- Collation existente (`utf8mb4_0900_ai_ci` por defecto) ya hace que `REGEXP_LIKE` sea case-insensitive, igual que el `LIKE` anterior — no se perdió ese comportamiento.
+- Tiempo de respuesta (4 búsquedas contra 181k filas): ~0.6s cada una — mismo orden de magnitud que antes (ni `LIKE '%x%'` ni `REGEXP_LIKE` pueden usar índice, no hay regresión de performance relativa).
+
+**Trade-off aceptado conscientemente**: si el catálogo real tiene un código como "0525" (con cero a la izquierda) y el usuario busca "525", ya no matchea por substring — debe escribir el token exacto delimitado por separadores. Se consideró preferible a los falsos positivos masivos del comportamiento anterior; no se detectó este patrón de códigos con ceros a la izquierda en los ejemplos reales relevados.
+
+**Pendiente de verificación real** (fuera del alcance de este contrato, ver `/cerrar-entrega`): confirmar en el entorno de Test real (no solo dev) con las búsquedas exactas que reportó María Dolores Ferreiro, antes de dar el ticket por cerrado.

@@ -36,8 +36,11 @@ trait StockAdvisorQueryTrait
                     $condicionesColumna = [];
                     foreach (array_values($palabras) as $i => $palabra) {
                         $param = $col . '_q' . $i;
-                        $condicionesColumna[] = "s.$col LIKE :$param";
-                        $qb->setParameter($param, '%' . $palabra . '%');
+                        // Límite de palabra (\b) en vez de substring: evita que tokens
+                        // cortos ("A", "9") matcheen como parte de otra palabra/código
+                        // (ver docs/contratos-busqueda-catalogo.md, hallazgo 2026-12-04).
+                        $condicionesColumna[] = "REGEXP_LIKE(s.$col, :$param) = 1";
+                        $qb->setParameter($param, '\\b' . preg_quote($palabra) . '\\b');
                     }
                     $orPorColumna[] = '(' . implode(' AND ', $condicionesColumna) . ')';
                 }
