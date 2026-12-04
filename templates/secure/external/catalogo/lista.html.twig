@@ -754,9 +754,9 @@
         const visibleInput = document.getElementById('q-visible');
         const chipsContainer = document.getElementById('q-chips');
 
-        // Estado: array de palabras activas
+        // Estado: array de términos de búsqueda activos (cada chip puede tener varias palabras)
         let palabras = hiddenInput.value
-            ? hiddenInput.value.split(/\s+/).filter(Boolean)
+            ? [hiddenInput.value.trim()]
             : [];
 
         function renderChips() {
@@ -799,12 +799,10 @@
         visibleInput.addEventListener('keydown', function (e) {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                const word = visibleInput.value.trim();
-                if (!word) return;
-                // Agregar cada palabra del input (por si pegaron varias)
-                word.split(/\s+/).filter(Boolean).forEach(function (w) {
-                    if (!palabras.includes(w)) palabras.push(w);
-                });
+                const frase = visibleInput.value.trim();
+                if (!frase) return;
+                // La frase completa tipeada queda como UN solo chip, no uno por palabra
+                if (!palabras.includes(frase)) palabras.push(frase);
                 visibleInput.value = '';
                 submit();
             }
