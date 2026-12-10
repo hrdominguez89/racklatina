@@ -357,7 +357,7 @@
         <p class="rkl-sidebar-title d-none d-md-block">Filtros</p>
 
         <form method="GET" action="{{ path('app_catalogo_lista') }}" id="form-filtros">
-            <input type="hidden" name="q" value="{{ filtros.q ?? '' }}">
+            {% for c in filtros.qchips %}<input type="hidden" name="qchips[]" value="{{ c }}">{% endfor %}
             <input type="hidden" name="ordenar" value="{{ filtros.ordenar ?? 'az' }}">
             <input type="hidden" name="pagina" value="1">
 
@@ -482,7 +482,7 @@
 
     {# Params base para generación de URLs (tag como array, sin la key 'tags' que rompe path()) #}
     {% set baseParams = {
-        q: filtros.q,
+        qchips: filtros.qchips,
         categoria: filtros.categoria,
         subcategoria: filtros.subcategoria,
         marca: filtros.marca,
@@ -502,7 +502,7 @@
             {% if filtros.marca %}<input type="hidden" name="marca" value="{{ filtros.marca }}">{% endif %}
             {% if filtros.solucion %}<input type="hidden" name="solucion" value="{{ filtros.solucion }}">{% endif %}
             {% for t in filtros.tags %}<input type="hidden" name="tag[]" value="{{ t }}">{% endfor %}
-            <input type="hidden" name="q" id="q-hidden" value="{{ filtros.q ?? '' }}">
+            <div id="qchips-hidden" data-inicial="{{ filtros.qchips|default([])|json_encode|e('html_attr') }}"></div>
             <div class="d-flex gap-2 align-items-center mb-2">
                 <div class="rkl-search-wrap flex-grow-1">
                     <i class="ri-search-line rkl-search-icon"></i>
@@ -543,7 +543,7 @@
         </form>
 
         {# Filter tags activos #}
-        {% if filtros.q or filtros.categoria or filtros.subcategoria or filtros.marca or filtros.solucion or filtros.tags is not empty %}
+        {% if filtros.qchips is not empty or filtros.categoria or filtros.subcategoria or filtros.marca or filtros.solucion or filtros.tags is not empty %}
         <div class="d-flex flex-wrap gap-2 mb-3 align-items-center">
             {# Los chips de búsqueda los renderiza el JS en #q-chips #}
             <a href="{{ path('app_catalogo_lista') }}"
@@ -554,25 +554,25 @@
             </a>
             {% if filtros.solucion %}
             <span class="rkl-tag">
-                <a href="{{ path('app_catalogo_lista', {q: filtros.q, categoria: null, subcategoria: null, marca: filtros.marca, solucion: null, tag: filtros.tags, ordenar: filtros.ordenar, pagina: 1}) }}">×</a>
+                <a href="{{ path('app_catalogo_lista', {qchips: filtros.qchips, categoria: null, subcategoria: null, marca: filtros.marca, solucion: null, tag: filtros.tags, ordenar: filtros.ordenar, pagina: 1}) }}">×</a>
                 {{ filtros.solucion }}
             </span>
             {% endif %}
             {% if filtros.categoria %}
             <span class="rkl-tag">
-                <a href="{{ path('app_catalogo_lista', {q: filtros.q, categoria: null, subcategoria: null, marca: filtros.marca, solucion: filtros.solucion, tag: filtros.tags, ordenar: filtros.ordenar, pagina: 1}) }}">×</a>
+                <a href="{{ path('app_catalogo_lista', {qchips: filtros.qchips, categoria: null, subcategoria: null, marca: filtros.marca, solucion: filtros.solucion, tag: filtros.tags, ordenar: filtros.ordenar, pagina: 1}) }}">×</a>
                 {{ filtros.categoria }}
             </span>
             {% endif %}
             {% if filtros.subcategoria %}
             <span class="rkl-tag">
-                <a href="{{ path('app_catalogo_lista', {q: filtros.q, categoria: filtros.categoria, subcategoria: null, marca: filtros.marca, solucion: filtros.solucion, tag: filtros.tags, ordenar: filtros.ordenar, pagina: 1}) }}">×</a>
+                <a href="{{ path('app_catalogo_lista', {qchips: filtros.qchips, categoria: filtros.categoria, subcategoria: null, marca: filtros.marca, solucion: filtros.solucion, tag: filtros.tags, ordenar: filtros.ordenar, pagina: 1}) }}">×</a>
                 {{ filtros.subcategoria }}
             </span>
             {% endif %}
             {% if filtros.marca %}
             <span class="rkl-tag">
-                <a href="{{ path('app_catalogo_lista', {q: filtros.q, categoria: filtros.categoria, subcategoria: filtros.subcategoria, marca: null, solucion: filtros.solucion, tag: filtros.tags, ordenar: filtros.ordenar, pagina: 1}) }}">×</a>
+                <a href="{{ path('app_catalogo_lista', {qchips: filtros.qchips, categoria: filtros.categoria, subcategoria: filtros.subcategoria, marca: null, solucion: filtros.solucion, tag: filtros.tags, ordenar: filtros.ordenar, pagina: 1}) }}">×</a>
                 {{ filtros.marca }}
             </span>
             {% endif %}
@@ -580,7 +580,7 @@
             {% set tagsRestantes = filtros.tags|filter(v => v != t) %}
             <span class="rkl-tag">
                 <a href="{{ path('app_catalogo_lista', {
-                    q: filtros.q,
+                    qchips: filtros.qchips,
                     categoria: filtros.categoria,
                     subcategoria: filtros.subcategoria,
                     marca: filtros.marca,
@@ -750,26 +750,25 @@
 
     // Búsqueda multi-palabra con chips
     (function () {
-        const hiddenInput = document.getElementById('q-hidden');
+        const qchipsHidden = document.getElementById('qchips-hidden');
         const visibleInput = document.getElementById('q-visible');
         const chipsContainer = document.getElementById('q-chips');
 
-        // Estado: array de términos de búsqueda activos (cada chip puede tener varias palabras)
-        let palabras = hiddenInput.value
-            ? [hiddenInput.value.trim()]
-            : [];
+        // Estado: array de búsquedas activas (una por Enter), cada una puede
+        // tener varias palabras. Se inicializa con lo que mandó el servidor
+        // para no perder la separación entre chips al recargar la página.
+        let palabras = [];
+        try {
+            palabras = JSON.parse(qchipsHidden.dataset.inicial || '[]');
+        } catch (e) {
+            palabras = [];
+        }
 
         function renderChips() {
             chipsContainer.innerHTML = '';
             palabras.forEach(function (p, i) {
                 const chip = document.createElement('span');
                 chip.className = 'rkl-tag';
-                chip.innerHTML =
-                    '<a href="#" data-idx="' + i + '" style="margin-left:.3rem;">×</a> ' +
-                    document.createTextNode(p).nodeValue;
-                chip.prepend(document.createTextNode(p + ' '));
-                // Rearmamos con createElement para evitar XSS
-                chip.textContent = '';
                 const txt = document.createTextNode(p);
                 const btn = document.createElement('a');
                 btn.href = '#';
@@ -785,11 +784,19 @@
                 chip.appendChild(btn);
                 chipsContainer.appendChild(chip);
             });
-            hiddenInput.value = palabras.join(' ');
         }
 
         function submit() {
-            hiddenInput.value = palabras.join(' ');
+            // Un hidden input "qchips[]" por chip, para que el servidor pueda
+            // devolver exactamente la misma separación en la próxima carga.
+            qchipsHidden.innerHTML = '';
+            palabras.forEach(function (p) {
+                const inp = document.createElement('input');
+                inp.type = 'hidden';
+                inp.name = 'qchips[]';
+                inp.value = p;
+                qchipsHidden.appendChild(inp);
+            });
             document.getElementById('form-busqueda').submit();
         }
 

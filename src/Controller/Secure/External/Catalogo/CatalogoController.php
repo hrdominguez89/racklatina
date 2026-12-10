@@ -114,7 +114,13 @@ class CatalogoController extends AbstractController
     #[Route('/productos', name: 'app_catalogo_lista')]
     public function lista(Request $request): Response
     {
-        $q = $request->query->get('q');
+        $rawQchips = $request->query->all('qchips');
+        $qchips = array_values(array_filter(array_map('trim', is_array($rawQchips) ? $rawQchips : [])));
+        if (empty($qchips) && $request->query->get('q')) {
+            // Compatibilidad con links viejos (?q=...) o primera carga sin chips: un solo chip.
+            $qchips = [trim($request->query->get('q'))];
+        }
+        $q = implode(' ', $qchips) ?: null;
         $categoria = $request->query->get('categoria');
         $subcategoria = $request->query->get('subcategoria');
         $marca = $request->query->get('marca');
@@ -162,6 +168,7 @@ class CatalogoController extends AbstractController
             'tagsMap' => $tagsMap,
             'filtros' => [
                 'q' => $q,
+                'qchips' => $qchips,
                 'categoria' => $categoria,
                 'subcategoria' => $subcategoria,
                 'marca' => $marca,
