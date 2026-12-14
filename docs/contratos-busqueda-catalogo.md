@@ -145,3 +145,19 @@ Implementado en `StockAdvisorQueryTrait.php:30-46` reemplazando `LIKE '%palabra%
 **Trade-off aceptado conscientemente**: si el catálogo real tiene un código como "0525" (con cero a la izquierda) y el usuario busca "525", ya no matchea por substring — debe escribir el token exacto delimitado por separadores. Se consideró preferible a los falsos positivos masivos del comportamiento anterior; no se detectó este patrón de códigos con ceros a la izquierda en los ejemplos reales relevados.
 
 **Pendiente de verificación real** (fuera del alcance de este contrato, ver `/cerrar-entrega`): confirmar en el entorno de Test real (no solo dev) con las búsquedas exactas que reportó María Dolores Ferreiro, antes de dar el ticket por cerrado.
+
+---
+
+## Hallazgo post-fix (2026-12-14) — la búsqueda no incluía nombre de categoría/subcategoría
+
+**Reporte nuevo** (captura adjunta): con el filtro de categoría "Arranques Suaves" marcado en el sidebar, el usuario buscó `arranques` en el buscador de texto y obtuvo 0 resultados ("No se encontraron productos con los filtros aplicados").
+
+**Causa**: `$columnas` en `buscarConFiltros` (línea 32 original) solo incluía `descripcion`, `descripcionAdvisor`, `codigoCalipso`, `codigoRockwell`. El nombre de la categoría/subcategoría (`s.categoriaAdvisor` / `s.subcategoriaAdvisor`, columnas `Categoria_Advisor` / `SubCategoria_Advisor` en `Advisor_Stock`) no entraba en el OR-por-columna de la búsqueda de texto — son filtros aparte (`categoria`, `subcategoria` como igualdad exacta), nunca se cruzaban con `q`.
+
+**Fix**: se agregó `categoriaAdvisor` y `subcategoriaAdvisor` al array `$columnas` en `StockAdvisorQueryTrait.php`. Mismo mecanismo de word-boundary (`REGEXP_LIKE` + `\b`) que las demás columnas, sin piezas nuevas. Ahora buscar `arranques` matchea cualquier producto cuya categoría o subcategoría contenga esa palabra, sin necesidad de tener el filtro de categoría aplicado.
+
+**Test**: `testBusquedaPorNombreDeCategoriaONombreDeSubcategoria` en `StockAdvisorQueryTraitTest.php`.
+
+**Alcance no tocado**: `marca` y `soluciones` quedan fuera de la búsqueda de texto (solo como filtro exacto) — el ticket y la captura solo mencionan categoría; si se pide lo mismo para marca, es un hallazgo aparte.
+
+**Sensibilidad**: 🟢 interno/técnico, sin datos de clientes.

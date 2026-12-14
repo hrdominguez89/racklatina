@@ -82,12 +82,16 @@ class StockAdvisorQueryTraitTest extends TestCase
         ?string $descripcion,
         ?string $descripcionAdvisor,
         ?string $codigoRockwell,
+        ?string $categoriaAdvisor = null,
+        ?string $subcategoriaAdvisor = null,
     ): void {
         $this->em->getConnection()->insert('Advisor_Stock', [
             'Codigo_Calipso' => $codigo,
             'Descripcion' => $descripcion,
             'Descripcion_Advisor' => $descripcionAdvisor,
             'Codigo_Rockwell' => $codigoRockwell,
+            'Categoria_Advisor' => $categoriaAdvisor,
+            'SubCategoria_Advisor' => $subcategoriaAdvisor,
             'Stock' => '10',
             'Visible_Advisor' => '1',
         ]);
@@ -153,5 +157,28 @@ class StockAdvisorQueryTraitTest extends TestCase
         $resultado = $this->repo->buscarConFiltros('powerflex', null, null, null);
 
         $this->assertSame(['01-000005'], array_map(fn($a) => $a->getCodigoCalipso(), $resultado['items']));
+    }
+
+    public function testBusquedaPorNombreDeCategoriaONombreDeSubcategoria(): void
+    {
+        // Ticket soporte: con el filtro de categoría "Arranques Suaves" marcado,
+        // buscar "arranques" no devolvía nada porque la palabra está en el
+        // nombre de la categoría, no en Descripcion/Descripcion_Advisor/códigos.
+        $this->insertarArticulo(
+            '01-000008',
+            'SMC Flex 25A 480V',
+            null,
+            null,
+            categoriaAdvisor: 'Arranques Suaves',
+            subcategoriaAdvisor: 'Arranque Suave Compacto',
+        );
+
+        $this->insertarArticulo('01-000009', 'Switch industrial Stratix', null, null, categoriaAdvisor: 'Comunicaciones Wireless');
+
+        $porCategoria = $this->repo->buscarConFiltros('arranques', null, null, null);
+        $this->assertSame(['01-000008'], array_map(fn($a) => $a->getCodigoCalipso(), $porCategoria['items']));
+
+        $porSubcategoria = $this->repo->buscarConFiltros('compacto', null, null, null);
+        $this->assertSame(['01-000008'], array_map(fn($a) => $a->getCodigoCalipso(), $porSubcategoria['items']));
     }
 }

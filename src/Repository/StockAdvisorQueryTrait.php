@@ -30,7 +30,7 @@ trait StockAdvisorQueryTrait
         if ($q) {
             $palabras = array_filter(array_map('trim', preg_split('/\s+/', $q)));
             if (!empty($palabras)) {
-                $columnas = ['descripcion', 'descripcionAdvisor', 'codigoCalipso', 'codigoRockwell'];
+                $columnas = ['descripcion', 'descripcionAdvisor', 'codigoCalipso', 'codigoRockwell', 'categoriaAdvisor', 'subcategoriaAdvisor'];
                 $orPorColumna = [];
                 foreach ($columnas as $col) {
                     $condicionesColumna = [];
