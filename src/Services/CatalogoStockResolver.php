@@ -6,6 +6,7 @@ use App\Entity\User;
 use App\Enum\PaisCliente;
 use App\Repository\StockAdvisorRepository;
 use App\Repository\StockAdvisorUyRepository;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 /**
  * Resuelve qué tabla de catálogo (Advisor_Stock / Advisor_Stock_Uy) corresponde
@@ -18,10 +19,16 @@ class CatalogoStockResolver
     public function __construct(
         private StockAdvisorRepository $stockAdvisorRepo,
         private StockAdvisorUyRepository $stockAdvisorUyRepo,
+        #[Autowire(env: 'bool:CATALOGO_UY_ENABLED')]
+        private bool $uyEnabled,
     ) {}
 
     public function paraUsuario(?User $user): StockAdvisorRepository|StockAdvisorUyRepository
     {
+        if (!$this->uyEnabled) {
+            return $this->stockAdvisorRepo;
+        }
+
         $pais = PaisCliente::fromCodigoCalipso($user?->getActiveClienteCodigo());
 
         return match ($pais) {
