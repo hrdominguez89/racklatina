@@ -631,18 +631,16 @@
                         {% endif %}
                         {% set _puedeVerStock = is_granted('ROLE_COMPRADOR') or is_granted('ROLE_ADMIN') or is_granted('ROLE_ADMINISTRACION') or is_granted('ROLE_INGENIERO_N1') or is_granted('ROLE_INGENIERO_N2') %}
                         {% set _codigoBadge = articulo.codigoRockwell ?: articulo.codigoCalipso %}
-                        {% if (_puedeVerStock and stockMap is defined and stockMap[articulo.codigoCalipso] is defined and stockMap[articulo.codigoCalipso] > 0) or _codigoBadge %}
+                        {% set _rawTags = tagsMap is defined and tagsMap[articulo.codigoCalipso] is defined ? tagsMap[articulo.codigoCalipso] : null %}
+                        {% set _artTags = _rawTags ? _rawTags|split(',')|map(t => t|trim)|filter(t => t != '') : [] %}
+                        {% set _tieneStock = _puedeVerStock and stockMap is defined and stockMap[articulo.codigoCalipso] is defined and stockMap[articulo.codigoCalipso] > 0 %}
+                        {% if _artTags|length > 0 or _tieneStock or _codigoBadge %}
                         <div style="position:absolute;top:0;right:0;display:flex;flex-direction:column;align-items:flex-end;gap:2px;">
-                            {% if _puedeVerStock %}
-                            {% set _rawTags = tagsMap is defined and tagsMap[articulo.codigoCalipso] is defined ? tagsMap[articulo.codigoCalipso] : null %}
-                            {% set _artTags = _rawTags ? _rawTags|split(',')|map(t => t|trim)|filter(t => t != '') : [] %}
-                            {% if _artTags|length > 0 %}
-                                {% for tag in _artTags %}
-                                <span class="rkl-prod-badge" style="position:static;">{{ tag }}</span>
-                                {% endfor %}
-                            {% elseif stockMap is defined and stockMap[articulo.codigoCalipso] is defined and stockMap[articulo.codigoCalipso] > 0 %}
+                            {% for tag in _artTags %}
+                            <span class="rkl-prod-badge" style="position:static;">{{ tag }}</span>
+                            {% endfor %}
+                            {% if _tieneStock %}
                             <span class="rkl-prod-badge" style="position:static;">En Stock ({{ stockMap[articulo.codigoCalipso] }})</span>
-                            {% endif %}
                             {% endif %}
                             {% if _codigoBadge %}
                             <span class="rkl-prod-badge" style="position:static;background:#fff;color:#555;border:1px solid #ddd;">{{ _codigoBadge }}</span>
