@@ -3,6 +3,7 @@
 namespace App\Tests\Repository;
 
 use App\Doctrine\RegexpLikeFunction;
+use App\Doctrine\ReplaceFunction;
 use App\Entity\StockAdvisor;
 use App\Repository\StockAdvisorRepository;
 use Doctrine\DBAL\DriverManager;
@@ -58,13 +59,15 @@ class StockAdvisorQueryTraitTest extends TestCase
             isDevMode: true,
         );
         $config->addCustomStringFunction('REGEXP_LIKE', RegexpLikeFunction::class);
+        $config->addCustomStringFunction('REPLACE', ReplaceFunction::class);
 
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $config);
         $this->em = new EntityManager($connection, $config);
 
         // sqlite no trae REGEXP_LIKE: se registra un UDF equivalente al de MySQL
         // (mismo contrato: \b = límite de palabra, case-insensitive) para poder
-        // ejercitar la query real de punta a punta en el test.
+        // ejercitar la query real de punta a punta en el test. REPLACE sí es
+        // nativo de sqlite, no necesita UDF.
         $connection->getNativeConnection()->sqliteCreateFunction(
             'REGEXP_LIKE',
             static fn (?string $subject, string $pattern): int => (int) (bool) @preg_match('/' . $pattern . '/ui', $subject ?? ''),
@@ -176,6 +179,31 @@ class StockAdvisorQueryTraitTest extends TestCase
         sort($codigos);
 
         $this->assertSame(['011756L902TS', '011756L905TS', '011756L908TS'], $codigos);
+    }
+
+    public function testBusquedaPorCodigoIgnoraGuionAunqueLaBaseNoLoTenga(): void
+    {
+        // Ticket soporte (verificado contra prod): el cliente buscó "5034-L9004TS"
+        // (con guión, como lo escribe Rockwell en sus datasheets) pero en Calypso
+        // ese código está cargado SIN guión ("5034L9004TS"), mientras que la
+        // variante XT del mismo producto sí tiene guión ("5034-L9004TSXT") —
+        // la inconsistencia es del dato de origen, no se puede asumir un formato.
+        $this->insertarArticulo('015034L9004TS', 'Controlador CompactLogix 5390 SIL2, 0,4 MB / 0,4 MB', null, '5034L9004TS');
+        $this->insertarArticulo('015034L9004TSXT', 'CompactLogix SIL2 0.4/0.4M - XT', null, '5034-L9004TSXT');
+        $this->insertarArticulo('01-000011', 'Switch industrial Stratix', null, '1783-BMS10CGL');
+
+        $conGuion = $this->repo->buscarConFiltros('5034-L9004TS', null, null, null);
+        $sinGuion = $this->repo->buscarConFiltros('5034L9004TS', null, null, null);
+
+        $codigosConGuion = array_map(fn($a) => $a->getCodigoCalipso(), $conGuion['items']);
+        $codigosSinGuion = array_map(fn($a) => $a->getCodigoCalipso(), $sinGuion['items']);
+        sort($codigosConGuion);
+        sort($codigosSinGuion);
+
+        // Ambas variantes (con y sin guión en la búsqueda) deben encontrar ambos
+        // productos: "5034L9004TS" es subcadena de "5034-L9004TSXT" sin guión.
+        $this->assertSame(['015034L9004TS', '015034L9004TSXT'], $codigosConGuion);
+        $this->assertSame(['015034L9004TS', '015034L9004TSXT'], $codigosSinGuion);
     }
 
     public function testBusquedaPorNombreDeCategoriaONombreDeSubcategoria(): void

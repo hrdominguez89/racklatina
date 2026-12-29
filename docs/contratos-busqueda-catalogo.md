@@ -187,3 +187,32 @@ Implementado en `StockAdvisorQueryTrait.php:30-46` reemplazando `LIKE '%palabra%
 **Test**: `testBusquedaPorCodigoParcialEncuentraLaFamiliaDeProductos` en `StockAdvisorQueryTraitTest.php`.
 
 **Sensibilidad**: 🟢 interno/técnico, sin datos de clientes.
+
+---
+
+## Corrección al hallazgo anterior (2026-12-29) — "CompactLogix 5390" sí existe, en prod
+
+El usuario pidió verificar contra prod antes de cerrar (no asumir por dev). Resultado de la verificación por SQL contra prod:
+
+- El producto **sí existe**: `Codigo_Calipso=015034L9004TS`, `Codigo_Rockwell=5034L9004TS`, visible (`Visible_Advisor=1`), stock 0. **Dev no lo tiene** — hallazgo aparte de sync incompleto dev/prod, no tocado acá (dev sirve para verificar lógica de query, no como fuente de verdad de qué productos existen).
+- **Causa real del 0-resultados**: el cliente buscó `5034-L9004TS` (con guión), pero el código real en Calypso está cargado **sin guión** (`5034L9004TS`). La variante XT del mismo producto sí tiene guión (`5034-L9004TSXT`, confirmado en la misma query) — es decir, el dato de origen es inconsistente en el uso del guión para el mismo código de fabricante, no es un patrón que se pueda asumir fijo.
+- **Alcance del problema**: medido en dev (181k filas, mismo esquema/collation que prod), `Codigo_Rockwell` tiene guión en ~31.600 filas y no lo tiene en ~149.800 — no es un caso aislado de esta familia, es un patrón recurrente en todo el catálogo.
+
+**Fix**: normalizar el guión en ambos lados de la comparación para las columnas de código (`codigoCalipso`, `codigoRockwell`), en vez de comparar el texto tal cual:
+
+```php
+$condicionesColumna[] = "REPLACE(s.$col, '-', '') LIKE :$param";
+$qb->setParameter($param, '%' . str_replace('-', '', $palabra) . '%');
+```
+
+Esto hace que buscar `5034-L9004TS` o `5034L9004TS` encuentre el mismo producto sin importar si la búsqueda o el dato cargado tienen el guión.
+
+**Pieza nueva**: `src/Doctrine/ReplaceFunction.php` — función DQL custom para `REPLACE(col, buscar, reemplazo)` (MySQL nativo), registrada en `config/packages/doctrine.yaml` → `orm.dql.string_functions.REPLACE`. Mismo patrón que `RegexpLikeFunction`. SQLite (usado en el test) ya trae `REPLACE` nativo, solo hace falta registrar la función a nivel DQL para que el parser la reconozca.
+
+**Por qué no afecta lo demás**: verificado contra prod/dev reales que `CONTACTOR 9 A` sigue en 81 y `powerflex 525` sigue en 45 (sin cambios) — el `REPLACE` solo corre sobre las columnas de código, que ya no participaban en esos matches.
+
+**Test**: `testBusquedaPorCodigoIgnoraGuionAunqueLaBaseNoLoTenga` en `StockAdvisorQueryTraitTest.php` (ejercita ambas direcciones: buscar con guión y sin guión contra un dato cargado de la forma contraria).
+
+**Pendiente de verificación real**: confirmar en Test (no solo dev/prod por SQL directo) las búsquedas exactas del ticket (`1756-L9`, `5590`, `5034-L9004TS`) antes de cerrar la tarjeta. El hallazgo de sync dev/prod incompleto (falta toda la familia CompactLogix 5390 en dev) queda para comunicar aparte — no se tocó en este fix.
+
+**Sensibilidad**: 🟢 interno/técnico, sin datos de clientes.
