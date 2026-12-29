@@ -159,6 +159,25 @@ class StockAdvisorQueryTraitTest extends TestCase
         $this->assertSame(['01-000005'], array_map(fn($a) => $a->getCodigoCalipso(), $resultado['items']));
     }
 
+    public function testBusquedaPorCodigoParcialEncuentraLaFamiliaDeProductos(): void
+    {
+        // Ticket soporte: buscar "1756-L9" no traía nada porque el word-boundary
+        // exige palabra completa y el código real es "1756-L902TS" (sin separador
+        // entre "L9" y "02TS", no hay límite de palabra ahí). Los códigos se buscan
+        // por prefijo/fragmento, no por palabra completa.
+        $this->insertarArticulo('011756L902TS', 'ControlLogix 5590 Controller', null, '1756-L902TS');
+        $this->insertarArticulo('011756L905TS', 'ControlLogix 5590 Controller', null, '1756-L905TS');
+        $this->insertarArticulo('011756L908TS', 'ControlLogix 5590 Controller', null, '1756-L908TS');
+        $this->insertarArticulo('01-000010', 'Switch industrial Stratix', null, '1783-BMS10CGL');
+
+        $resultado = $this->repo->buscarConFiltros('1756-L9', null, null, null);
+
+        $codigos = array_map(fn($a) => $a->getCodigoCalipso(), $resultado['items']);
+        sort($codigos);
+
+        $this->assertSame(['011756L902TS', '011756L905TS', '011756L908TS'], $codigos);
+    }
+
     public function testBusquedaPorNombreDeCategoriaONombreDeSubcategoria(): void
     {
         // Ticket soporte: con el filtro de categoría "Arranques Suaves" marcado,
