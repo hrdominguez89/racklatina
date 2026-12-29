@@ -54,8 +54,12 @@ trait StockAdvisorQueryTrait
                     $condicionesColumna = [];
                     foreach (array_values($palabras) as $i => $palabra) {
                         $param = $col . '_q' . $i;
-                        $condicionesColumna[] = "s.$col LIKE :$param";
-                        $qb->setParameter($param, '%' . $palabra . '%');
+                        // El mismo código de fabricante aparece con y sin guión según
+                        // cómo se cargó en Calypso (ej. "5034L9004TS" vs
+                        // "5034-L9004TSXT") — se ignora el guión de ambos lados antes
+                        // de comparar (ver docs/contratos-busqueda-catalogo.md, hallazgo 2026-12-29).
+                        $condicionesColumna[] = "REPLACE(s.$col, '-', '') LIKE :$param";
+                        $qb->setParameter($param, '%' . str_replace('-', '', $palabra) . '%');
                     }
                     $orPorColumna[] = '(' . implode(' AND ', $condicionesColumna) . ')';
                 }

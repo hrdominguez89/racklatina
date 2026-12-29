@@ -21,6 +21,7 @@ doctrine:
         dql:
             string_functions:
                 REGEXP_LIKE: App\Doctrine\RegexpLikeFunction
+                REPLACE: App\Doctrine\ReplaceFunction
         mappings:
             App:
                 type: attribute
