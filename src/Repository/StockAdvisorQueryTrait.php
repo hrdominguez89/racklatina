@@ -30,17 +30,32 @@ trait StockAdvisorQueryTrait
         if ($q) {
             $palabras = array_filter(array_map('trim', preg_split('/\s+/', $q)));
             if (!empty($palabras)) {
-                $columnas = ['descripcion', 'descripcionAdvisor', 'codigoCalipso', 'codigoRockwell', 'categoriaAdvisor', 'subcategoriaAdvisor'];
+                // Columnas de texto libre: word-boundary (\b) evita que tokens cortos
+                // ("A", "9") matcheen como parte de otra palabra (ver
+                // docs/contratos-busqueda-catalogo.md, hallazgo 2026-12-04).
+                $columnasTexto = ['descripcion', 'descripcionAdvisor', 'categoriaAdvisor', 'subcategoriaAdvisor'];
+                // Columnas de código: subcadena, porque los clientes buscan por
+                // prefijo/fragmento de código (ej. "1756-L9" para encontrar toda la
+                // familia 1756-L902TS/L905TS/L908TS) y el código no tiene separadores
+                // internos donde aplicar un límite de palabra (ver hallazgo 2026-12-29).
+                $columnasCodigo = ['codigoCalipso', 'codigoRockwell'];
+
                 $orPorColumna = [];
-                foreach ($columnas as $col) {
+                foreach ($columnasTexto as $col) {
                     $condicionesColumna = [];
                     foreach (array_values($palabras) as $i => $palabra) {
                         $param = $col . '_q' . $i;
-                        // Límite de palabra (\b) en vez de substring: evita que tokens
-                        // cortos ("A", "9") matcheen como parte de otra palabra/código
-                        // (ver docs/contratos-busqueda-catalogo.md, hallazgo 2026-12-04).
                         $condicionesColumna[] = "REGEXP_LIKE(s.$col, :$param) = 1";
                         $qb->setParameter($param, '\\b' . preg_quote($palabra) . '\\b');
+                    }
+                    $orPorColumna[] = '(' . implode(' AND ', $condicionesColumna) . ')';
+                }
+                foreach ($columnasCodigo as $col) {
+                    $condicionesColumna = [];
+                    foreach (array_values($palabras) as $i => $palabra) {
+                        $param = $col . '_q' . $i;
+                        $condicionesColumna[] = "s.$col LIKE :$param";
+                        $qb->setParameter($param, '%' . $palabra . '%');
                     }
                     $orPorColumna[] = '(' . implode(' AND ', $condicionesColumna) . ')';
                 }

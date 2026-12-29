@@ -161,3 +161,29 @@ Implementado en `StockAdvisorQueryTrait.php:30-46` reemplazando `LIKE '%palabra%
 **Alcance no tocado**: `marca` y `soluciones` quedan fuera de la búsqueda de texto (solo como filtro exacto) — el ticket y la captura solo mencionan categoría; si se pide lo mismo para marca, es un hallazgo aparte.
 
 **Sensibilidad**: 🟢 interno/técnico, sin datos de clientes.
+
+---
+
+## Hallazgo post-fix (2026-12-29) — búsqueda por código parcial daba 0 resultados
+
+**Reporte nuevo** (tarjeta Trello "Busqueda", dos ejemplos):
+
+1. Buscar `1756-L9` (prefijo de familia ControlLogix 5590) → "No se encontraron productos con los filtros aplicados". Buscar `5590` (el nombre de la familia) sí traía los 11 productos de esa familia.
+2. Buscar `5034-L9004TS` esperando encontrar "CompactLogix 5390" → 0 resultados.
+
+**Causa del caso 1**: el código real es `1756-L902TS` (`Codigo_Rockwell`) — sin separador entre "L9" y "02TS", por lo que no hay límite de palabra (`\b`) ahí. El word-boundary introducido en el hallazgo de 2026-12-04 exige coincidencia de **palabra completa**, y "1756-L9" no es una palabra completa dentro de "1756-L902TS". Es exactamente el trade-off que ese hallazgo ya daba por aceptado ("un código no matchea por substring si no está delimitado") — pero acá se confirma que los clientes sí buscan códigos por prefijo/fragmento en la práctica, no solo por palabra completa.
+
+**Causa del caso 2**: no es un bug de búsqueda. `5034-L9004TS` no existe en `Advisor_Stock` bajo ningún código, y "CompactLogix 5390" tampoco existe como descripción/código en el catálogo (verificado contra la DB real de dev, 181k filas) — Racklatina no tiene ese producto cargado. Nada que corregir en la query; si el cliente insiste en que debería existir, es un hallazgo de catálogo/datos, no de búsqueda, a escalar aparte.
+
+**Fix (caso 1)**: separar el tratamiento por tipo de columna en vez de aplicar word-boundary a las 6 por igual:
+
+- `descripcion`, `descripcionAdvisor`, `categoriaAdvisor`, `subcategoriaAdvisor` (texto libre): se mantiene `REGEXP_LIKE` con `\b` — necesario para no reabrir el hallazgo de 2026-12-04 (tokens cortos tipo "9"/"A" matcheando como subcadena de palabras).
+- `codigoCalipso`, `codigoRockwell` (código de producto): vuelve a `LIKE '%palabra%'` (subcadena) — los códigos no tienen separadores internos consistentes para aplicar límite de palabra, y el uso real es buscar por prefijo/fragmento (ej. familia "1756-L9", o un SKU parcial).
+
+**Por qué no reabre el bug original (cross-columna / "CONTACTOR 9 A")**: el AND-por-palabra-dentro-de-la-misma-columna (fix de 2026-12-01) no se tocó — cada columna sigue exigiendo que TODAS las palabras de la búsqueda aparezcan en ELLA. Una búsqueda de texto como "CONTACTOR 9 A" casi nunca matchea en `codigoCalipso`/`codigoRockwell` como subcadena (los códigos no contienen la palabra "CONTACTOR" deletreada), así que la rama de columnas-código no aporta falsos positivos a búsquedas de texto. Verificado contra la DB real de dev: "CONTACTOR 9 A" sigue dando 81 resultados y "powerflex 525" sigue dando 45 (mismos números que el hallazgo de 2026-12-04), y "1756-L9" ahora trae las 7 variantes reales de esa familia (antes 0).
+
+**Trade-off que se reintroduce conscientemente**: una búsqueda de un solo token muy corto que coincida con un código (ej. buscar literalmente "9") vuelve a ser ancha en las columnas de código (~53k filas con "9" como subcadena en `Codigo_Rockwell`, medido en dev). Se acepta porque es el comportamiento que un cliente espera al tipear un fragmento de código, y la paginación limita el impacto visual; no afecta a búsquedas de texto libre (que siguen con word-boundary).
+
+**Test**: `testBusquedaPorCodigoParcialEncuentraLaFamiliaDeProductos` en `StockAdvisorQueryTraitTest.php`.
+
+**Sensibilidad**: 🟢 interno/técnico, sin datos de clientes.
